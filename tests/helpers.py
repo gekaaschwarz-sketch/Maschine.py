@@ -45,13 +45,14 @@ def create_test_db(dst_path: str) -> str:
     return str(dst)
 
 
-def run_script_in_cwd(script_name: str, cwd: str, inputs: str = None) -> subprocess.CompletedProcess:
+def run_script_in_cwd(script_name: str, cwd: str, inputs: str = None, args=None) -> subprocess.CompletedProcess:
     """
     Run a python script (present in cwd) via subprocess in the given cwd.
+    Optional args are passed to the script as command line arguments.
     Returns CompletedProcess with stdout/stderr/returncode.
     """
     cp = subprocess.run(
-        ["python3", script_name],
+        ["python3", script_name, *(args or [])],
         cwd=cwd,
         input=inputs,
         text=True,

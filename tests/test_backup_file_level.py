@@ -1,3 +1,4 @@
+import hashlib
 import os
 import sqlite3
 import tempfile
@@ -6,12 +7,17 @@ from pathlib import Path
 from tests.helpers import copy_script, create_test_db, run_script_in_cwd, query_count
 
 REPO_DB = "speditions_tresor.db"
+PFLICHT_ARGS = ["--pflicht", "fleet_trucks"]  # Test-DBs haben nur diese Tabelle
+
+
+def sha256_of(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 class TestBackupFileLevel(unittest.TestCase):
 
     def test_backup_roundtrip(self):
-        """129 -> 136 -> 145: create backup, verify integrity, restore and compare counts."""
+        """129 -> 136 -> 145: create backup, change live DB, restore (JA) and compare counts."""
         with tempfile.TemporaryDirectory() as tmp:
             dst_db = Path(tmp) / REPO_DB
             create_test_db(str(dst_db))
@@ -34,14 +40,26 @@ class TestBackupFileLevel(unittest.TestCase):
 
             orig_count = query_count(str(dst_db), 'fleet_trucks')
 
-            r2 = run_script_in_cwd(s145, tmp)
+            # Live-DB nach dem Backup veraendern, damit der Restore etwas beweisen muss
+            conn = sqlite3.connect(str(dst_db))
+            conn.execute("DELETE FROM fleet_trucks WHERE id = 'HH-99'")
+            conn.commit()
+            conn.close()
+            self.assertEqual(query_count(str(dst_db), 'fleet_trucks'), orig_count - 1)
+
+            r2 = run_script_in_cwd(s145, tmp, inputs="JA\n", args=PFLICHT_ARGS)
             self.assertEqual(r2.returncode, 0, msg=(r2.stdout + r2.stderr))
 
             live_count = query_count(str(dst_db), 'fleet_trucks')
             self.assertEqual(live_count, orig_count)
 
+            # Die Sicherheitskopie enthaelt den Zustand der Live-DB vor dem Restore
+            sicherungen = sorted((Path(tmp) / 'backups').glob('vor_restore_*.db'))
+            self.assertEqual(len(sicherungen), 1)
+            self.assertEqual(query_count(str(sicherungen[0]), 'fleet_trucks'), orig_count - 1)
+
     def test_backup_missing_handling(self):
-        """When no backup exists, 136 and 145 must not destroy live DB and should handle gracefully."""
+        """When no backup exists, 136 returns 1 and 145 returns 1 without touching the live DB."""
         with tempfile.TemporaryDirectory() as tmp:
             dst_db = Path(tmp) / REPO_DB
             create_test_db(str(dst_db))
@@ -52,13 +70,16 @@ class TestBackupFileLevel(unittest.TestCase):
             backup_path = Path(tmp) / 'speditions_tresor_BACKUP.db'
             if backup_path.exists():
                 backup_path.unlink()
+            live_before = sha256_of(dst_db)
 
             r = run_script_in_cwd(s136, tmp)
             self.assertEqual(r.returncode, 1, msg=(r.stdout + r.stderr))
 
-            r2 = run_script_in_cwd(s145, tmp)
-            self.assertEqual(r2.returncode, 0, msg=(r2.stdout + r2.stderr))
+            r2 = run_script_in_cwd(s145, tmp, inputs="JA\n", args=PFLICHT_ARGS)
+            self.assertEqual(r2.returncode, 1, msg=(r2.stdout + r2.stderr))
             self.assertTrue(dst_db.exists())
+            self.assertEqual(sha256_of(dst_db), live_before)
+            self.assertFalse((Path(tmp) / 'backups').exists())
 
     def test_backup_rotation_keeps_maximum(self):
         """Ensure 178 keeps at most MAX_BACKUPS (3) and removes oldest files."""
@@ -88,7 +109,7 @@ class TestBackupFileLevel(unittest.TestCase):
             self.assertEqual(remaining, expected)
 
     def test_corrupted_backup_detection_and_restore_behavior(self):
-        """Create a corrupted backup and show that 136 detects corruption but 145 will still copy it (documented behavior)."""
+        """A corrupted backup is detected by 136 and refused by 145: exit code 2, live DB unchanged."""
         with tempfile.TemporaryDirectory() as tmp:
             dst_db = Path(tmp) / REPO_DB
             create_test_db(str(dst_db))
@@ -118,18 +139,22 @@ class TestBackupFileLevel(unittest.TestCase):
             conn.close()
             self.assertNotEqual(res, ('ok',))
 
-            r2 = run_script_in_cwd(s145, tmp)
-            self.assertEqual(r2.returncode, 0, msg=(r2.stdout + r2.stderr))
+            orig_count = query_count(str(dst_db), 'fleet_trucks')
+            live_before = sha256_of(dst_db)
 
+            r2 = run_script_in_cwd(s145, tmp, inputs="JA\n", args=PFLICHT_ARGS)
+            self.assertEqual(r2.returncode, 2, msg=(r2.stdout + r2.stderr))
+
+            # Die Live-DB bleibt unveraendert und intakt
+            self.assertEqual(sha256_of(dst_db), live_before)
             conn2 = sqlite3.connect(str(dst_db))
             cur2 = conn2.cursor()
-            try:
-                cur2.execute('PRAGMA integrity_check;')
-                live_res = cur2.fetchone()
-            except sqlite3.DatabaseError:
-                live_res = (None,)
+            cur2.execute('PRAGMA integrity_check;')
+            live_res = cur2.fetchone()
             conn2.close()
-            self.assertNotEqual(live_res, ('ok',))
+            self.assertEqual(live_res, ('ok',))
+            self.assertEqual(query_count(str(dst_db), 'fleet_trucks'), orig_count)
+            self.assertFalse((Path(tmp) / 'backups').exists())
 
 
 if __name__ == '__main__':
