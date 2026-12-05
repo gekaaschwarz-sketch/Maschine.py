@@ -123,12 +123,12 @@ Dieses Dokument wurde vollautomatisch generiert.
 | `04_sql_security/142_sql_verschluesselung.py` | 🔐 AUTOMATISCHE SQL-VERSCHLÜSSELUNG |
 | `04_sql_security/143_sql_entschluesselung.py` | 🔓️ AUTOMATISCHER KRYPTO-ABGLEICH |
 | `05_backup_restore/129_sql_backup.py` | 💾 AUTOMATISCHES DATEN-BACKUP |
-| `05_backup_restore/130_backup_clean.py` | 🧹 BACKUP-SPEICHER-BEREINIGUNG |
+| `05_backup_restore/130_backup_clean.py` | BACKUP-BESTANDSPRUEFUNG |
 | `05_backup_restore/136_backup_check.py` | 🛡️ AUTOMATISCHE BACKUP-TÜV-CHECK |
 | `05_backup_restore/145_sql_restore.py` | 🚒 AUTOMATISCHES SQL-RESTORE-MODUL |
 | `05_backup_restore/163_table_snapshot.py` | 📸 AUTOMATISIERTER TABELLEN-SNAPSHOT |
 | `05_backup_restore/164_data_restore.py` | 🛡️ AUTOMATISCHE DATEN-WIEDERHERSTELLUNG |
-| `05_backup_restore/178_backup_rotation.py` | 🔄 AUTOMATISIERTE BACKUP-ROTATION |
+| `05_backup_restore/178_backup_rotation.py` | BACKUP-ERSTELLUNG (OHNE LOESCHEN) |
 | `06_indexing_performance/137_suche_benchmark.py` | ⏱️ SQL-PERFORMANCE-BENCHMARK |
 | `06_indexing_performance/138_index_tuning.py` | ⚙️ AUTOMATISCHES SQL-INDEX-TUNING |
 | `06_indexing_performance/154_query_explain.py` | 🔬 SQL-ABFRAGE-PLAN-ANALYSE (EXPLAIN) |

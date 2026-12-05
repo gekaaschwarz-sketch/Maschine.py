@@ -81,32 +81,34 @@ class TestBackupFileLevel(unittest.TestCase):
             self.assertEqual(sha256_of(dst_db), live_before)
             self.assertFalse((Path(tmp) / 'backups').exists())
 
-    def test_backup_rotation_keeps_maximum(self):
-        """Ensure 178 keeps at most MAX_BACKUPS (3) and removes oldest files."""
+    def test_backup_rotation_keeps_existing_files(self):
+        """178 creates and registers one new backup and keeps all existing files."""
         with tempfile.TemporaryDirectory() as tmp:
             dst_db = Path(tmp) / REPO_DB
             create_test_db(str(dst_db))
+            conn = sqlite3.connect(str(dst_db))
+            conn.execute("CREATE TABLE kunden (id INTEGER)")
+            conn.execute("CREATE TABLE system_log (id INTEGER)")
+            conn.commit()
+            conn.close()
 
             backups_dir = Path(tmp) / 'backups'
             backups_dir.mkdir()
-            names = [f'tresor_backup_2020010{i}_000000.db' for i in range(1, 6)]
-            for name in names:
-                (backups_dir / name).write_text('x')
+            for i in range(1, 6):
+                (backups_dir / f'tresor_backup_2020010{i}_000000.db').write_text('x')
+            before = {p.name: sha256_of(p) for p in backups_dir.iterdir()}
 
-            before = set(os.listdir(backups_dir))
-
+            copy_script('05_backup_restore/136_backup_check.py', tmp)
             s178 = copy_script('05_backup_restore/178_backup_rotation.py', tmp)
             r = run_script_in_cwd(s178, tmp)
             self.assertEqual(r.returncode, 0, msg=(r.stdout + r.stderr))
 
-            remaining = sorted([f for f in os.listdir(backups_dir) if f.startswith('tresor_backup_')])
-            self.assertLessEqual(len(remaining), 3)
-            after_set = set(remaining)
-            new_files = after_set - before
-            self.assertEqual(len(new_files), 1)
-            all_files = sorted(list(before) + list(new_files))
-            expected = all_files[-3:]
-            self.assertEqual(remaining, expected)
+            for name, summe in before.items():
+                self.assertEqual(sha256_of(backups_dir / name), summe)
+            neue = list(backups_dir.glob('tresor_backup_*Z.db'))
+            self.assertEqual(len(neue), 1)
+            register = (backups_dir / '.rotation_register.json').read_text()
+            self.assertIn(neue[0].name, register)
 
     def test_corrupted_backup_detection_and_restore_behavior(self):
         """A corrupted backup is detected by 136 and refused by 145: exit code 2, live DB unchanged."""
